@@ -1,0 +1,534 @@
+name: Centinela de la web (dispara TRIDENTE si se quedó sin publicar)
+
+# v1.7 (2026-12-15) — dos textos corregidos con su run #4 real (13:15 UTC) delante:
+#   · «última actualización del fichero 2026-11-06…» mentía: `updated_at` es del REGISTRO del
+#     workflow, no del YAML (probado en el público: dos ediciones del fichero, campo sin moverse).
+#   · «15-12 12:45 · PERDIDO · Aquí sí envejeció» era alarmista: el cierre de 14-12 estaba publicado
+#     desde las 11:06, así que el hueco sobrante no dejó web vieja. Ahora distingue si de verdad
+#     envejeció (::error::) o si GitHub se saltó un hueco que ya estaba cubierto (::warning::).
+#
+# v1.6 (2026-12-15) — tras auditar los DOS repositorios mientras estaban públicos. Lo que cambia
+#   respecto a la v1.4 instalada (`deploy/centinela.yml` = 25 862 B):
+#   · La tabla de huecos tiene TRES estados en vez de dos. Medido con tus 40 runs reales:
+#     «Fri 11-12 12:45 · atendido» era mentira — el run de las 11:47 estaba asignado al hueco de las
+#     06:30 y el de las 12:45 no se lanzó nunca. Ahora: `atendido` (run `schedule` asignado),
+#     `tapado` (no salió el schedule pero hubo un push/manual en 26 h) y `PERDIDO` (nada de nada).
+#     Con tus datos: 5 huecos tapados y 0 desatendidos — la web nunca envejeció; el que falla es el
+#     planificador de GitHub, y eso no es urgente mientras haya pushes.
+#   · Sondea el ESTADO de `publicar.yml` en el privado (medido hoy: `active`, 86 runs en total), que
+#     es la respuesta directa a «¿por qué no se lanzan los schedule?», y la cota de la ventana de
+#     huecos explica por qué se usa cuando no se puede leer `commits?path=` (falta Contents: Read).
+#   · La sonda del workflow distingue presente / ausente del git / SIN COMPROBAR: si la API falla,
+#     ya no grita «la publicación lo borró» (eso mintió en la v1.4 cuando `gh` no estaba).
+#   · Los runs dicen «hueco anterior más próximo», que es lo que realmente se puede afirmar.
+#
+# v1.5 (2026-12-15) — sobre la v1.4 instalada y funcionando (run #3: huecos falsos del 09 y 10-12
+#   ya fuera, y el aviso del workflow ahora mira el árbol git en vez de la URL de Pages). Añadido en
+#   esta: estado de `publicar.yml` en el privado (`active` / `disabled_manually` / `inactive`) y su
+#   `total_count`, la cota de la ventana de huecos explicada cuando no se puede leer, y tres casos
+#   separados en la sonda del workflow (presente / ausente del git / sin comprobar).
+#
+#   Probado contra el run #3 real de la v1.4 («en git 25,862 bytes · sha fb75f8dc», huecos falsos
+#   del 09/10-12 ya desaparecidos). En ese run quedó un cabo suelto: la cota por «último cambio de
+#   publicar.yml» no se imprimió nunca — leer commits del privado pide Contents: Read y el PAT se
+#   creó sólo con Actions. Fallaba en silencio; ahora dice por qué y qué hacer.
+#
+# v1.4 (2026-12-15) — corregida tras leer su PRIMER RUN REAL de la v1.3. Dos fallos míos:
+#   · La sonda del workflow usaba la URL de Pages. Pages no sirve nada dentro de carpetas que
+#     empiezan por punto: daba 404 SIEMPRE, estuviera el fichero o no, y el aviso
+#     «la publicación lo borró» salió mintiendo con el fichero instalado y activo. Ahora se lee el
+#     árbol git (`gh api repos/<web>/contents/.github/workflows`) y sólo se avisa si de verdad falta.
+#   · El recuadro de huecos marcó «PERDIDO» los del 09-12 y 10-12, que eran anteriores a la
+#     configuración actual del `cron` (los juzgaba contra `HUECOS`, que describe el `publicar.yml`
+#     de hoy). Ahora la ventana empieza en el último cambio de `publicar.yml` en el privado.
+#   · Añadido: la línea del dashboard dice «build de Pages» en vez de «actualizado», porque
+#     `last-modified` es la hora del build de Pages, no la del último commit de datos (medido:
+#     11:44:23 GMT con el mismo contenido de 197 865 bytes que a las 11:23:58).
+#
+# v1.3 (2026-12-15) — sobre la v1.1 que estaba instalada (152 líneas / 8 898 bytes; la v1.2 no
+#   llegó a subirse). Cambios:
+#   · Imprime el RETRASO de cada ejecución `schedule` medido contra el hueco del `cron` al que
+#     corresponde, y lista los HUECOS QUE NO GENERARON NINGÚN RUN. Es la pregunta que se ha
+#     respondido mal toda la semana. Medido con este propio fichero sobre las runs reales: el lun
+#     14-dic 22:40 y el mar 15-dic 06:30 NO generaron run (disparo perdido, no retraso). El 13-dic
+#     era domingo y no tenía hueco asignado: no era un fallo, y confundirlo cuesta días de web vieja.
+#   · La lista de huecos está DUPLICADA aquí a propósito (debe coincidir con `on.schedule` de
+#     `.github/workflows/publicar.yml` en TRIDENTE). Si cambias un cron allí, cambia esta lista.
+#
+# v1.2 (2026-12-15) — ya no lee «el último commit»: lee el último commit «datos …». Motivo medido:
+#   el 15-dic, en el run #1 del propio centinela, la cabecera de tridente-web era
+#   `c3bf4aef · Add Centinela workflow for monitoring web publication` (una subida manual hecha a las
+#   11:23Z, 17 minutos después de publicar `bfcfd132 · datos 2026-12-15T11:06Z`). Con el criterio
+#   anterior el centinela daba por «última publicación» un commit que no publica datos ninguno:
+#   coincidía en el tiempo y por eso el diagnóstico salió bien, pero el razonamiento era falso. Si un
+#   día se sube cualquier fichero a mano y el último `datos` es del viernes, diría «al día» y no
+#   rescataría. `deploy/publish.sh` escribe el mensaje «datos AAAA-MM-DDTHH:MMZ»: se busca ese formato.
+#
+# v1.1 (2026-12-15): dos líneas para que funcione ANTES de crear el secreto `DISPATCH_TOKEN`
+# (`permissions: contents: read` + `GH_TOKEN: secrets.DISPATCH_TOKEN || github.token`). Sin el secreto
+# imprime el diagnóstico y avisa, pero no puede lanzar: para el rescate automático hace falta.
+
+# Va en el repo PÚBLICO (`tridente-web`), no en el privado. La razón es deliberada:
+#
+# ⚠ PERO TIENE que existir una copia idéntica en el PRIVADO como `deploy/centinela.yml`: es la que
+#   `deploy/publish.sh` vuelca a `site/.github/workflows/centinela.yml` en cada publicación. Si el
+#   privado guarda una versión vieja, el próximo push «datos» del privado SUSTITUYE este fichero
+#   que acabas de subir por la antigua. Actualiza las dos copias a la vez.
+#
+#  · los repos públicos tienen minutos de runner ILIMITADOS en el plan Free; los privados
+#    consumen los incluidos del mes y, si se agotan o el gasto está a cero, los jobs se quedan
+#    en cola y caducan a las 24 h sin escribir nada. Con los huecos programados del repo privado a
+#    merced de la cola, hace falta alguien de fuera que mire y empuje.
+#  · este workflow vive en otro repo, con su propia cola de disparos: si TRIDENTE no despega, aquí
+#    sí se ejecuta, y no gasta ni un minuto de los 2 000 del mes.
+#
+# Qué hace, en orden, cada vez que corre:
+#   1. Busca en ESTE repo el commit más reciente cuyo mensaje empiece por «datos» (el que escribe
+#      `deploy/publish.sh`). Su fecha ES la hora real de la última publicación.
+#   2. Calcula, con el calendario de Nueva York, qué cierre debería estar publicado ya.
+#   3. Pide DIRECTAMENTE lo que está sirviendo Pages (dashboard.enc, favicon.svg y si el propio
+#      centinela sigue publicado): es el único dato que describe la web de verdad.
+#   4. Vuelca las últimas ejecuciones de TRIDENTE con su `event`, su `created_at`, el RETRASO de
+#      cada una contra su hueco de `cron` y la espera en cola, y lista los huecos sin run (PERDIDO)
+#      y los huecos con dos runs.
+#   5. Si la web va por detrás de lo que toca, lanza `workflow_dispatch` sobre
+#      TRIDENTE → `.github/workflows/publicar.yml` (informa del resultado: 204 OK / 403 / etc.).
+#
+# REQUIERE un secreto en ESTE repo llamado `DISPATCH_TOKEN`: un personal access token de una cuenta
+# con acceso a TRIDENTE. Lo fino (fine-grained, recomendado): Resource owner = tu cuenta, «Only select
+# repositories» → TRIDENTE, y Permissions → Actions: Read and write. Con eso lee las runs y lanza el
+# `workflow_dispatch`. NO hace falta el scope `workflow` de los PAT clásicos (eso es para subir ficheros
+# a `.github/`, y aquí no se sube nada): un PAT clásico con `repo` basta.
+# Sin ese secreto el centinela no lanza nada ni ve el privado, pero sigue imprimiendo el diagnóstico
+# de la web (por eso lee con `github.token` de respaldo).
+
+on:
+  schedule:
+    - cron: "50 23 * * 1-5"      # L-V 23:50 UTC: 70 min después del hueco de las 22:40
+    - cron: "50 13 * * 1-5"      # L-V 13:50 UTC = 08:50 en NY: última antes de abrir Wall Street
+  workflow_dispatch:             # para probarlo a mano cuando haga falta
+    inputs:
+      motivo:
+        description: "Texto libre: queda en el log del run. No cambia el comportamiento."
+        required: false
+        default: manual
+
+# `contents: read` (v1.1): no hace falta dar permisos de escritura a nada — el centinela sólo LEE este
+# repo y, para tocar el privado, usa DISPATCH_TOKEN. Pero con `permissions: {}` el GITHUB_TOKEN no puede
+# leer NI el propio repo, así que si todavía no has creado el secreto el centinela no imprime nada.
+permissions:
+  contents: read
+
+concurrency:
+  group: centinela
+  cancel-in-progress: false
+
+jobs:
+  vigilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Estado de la publicación y rescate
+        env:
+          # Sin secreto todavía: cae en el token del propio run, que con `contents: read` de arriba
+          # sirve para leer ESTE repo (el diagnóstico) pero no para lanzar el privado. En cuanto
+          # crees DISPATCH_TOKEN se usa él y el rescate funciona entero.
+          GH_TOKEN: ${{ secrets.DISPATCH_TOKEN || github.token }}
+          REPO_WEB: ${{ github.repository }}                 # jmlestevez-source/tridente-web
+          REPO_CODE: jmlestevez-source/TRIDENTE              # el privado
+          RAMA_CODE: main                                    # donde vive publicar.yml
+          WORKFLOW_CODE: publicar.yml
+          SIN_TOKEN: ${{ secrets.DISPATCH_TOKEN == '' && '1' || '' }}
+        run: |
+          set -euo pipefail
+          python - <<'PYC'
+          import datetime, json, os, subprocess, sys, zoneinfo
+
+          web   = os.environ["REPO_WEB"]
+          code  = os.environ["REPO_CODE"]
+          rama  = os.environ["RAMA_CODE"]
+          wf    = os.environ["WORKFLOW_CODE"]
+          ET    = zoneinfo.ZoneInfo("America/New_York")
+          UTC   = datetime.timezone.utc
+          ahora = datetime.datetime.now(ET)
+          ahora_utc = datetime.datetime.now(UTC)
+
+          # Los huecos de `.github/workflows/publicar.yml` (TRIDENTE), en UTC: (minuto, hora, días).
+          # Días con la numeración de cron: 1 = lunes … 6 = sábado, 0 = domingo.
+          # SI CAMBIAS UN `cron` ALLÍ, CAMBIA ESTA LISTA AQUÍ: de lo contrario el recuadro de
+          # «huecos sin run» mentirá (dirá perdido un disparo que no existe, o callará uno que sí).
+          HUECOS = ((40, 22, (1, 2, 3, 4, 5)),      # "40 22 * * 1-5"  L-V 22:40 (cierre + margen)
+                    (30,  6, (2, 3, 4, 5, 6)),      # "30  6 * * 2-6"  M-S 06:30 (rescate madrugada)
+                    (45, 12, (2, 3, 4, 5, 6)))      # "45 12 * * 2-6"  M-S 12:45 (antes de abrir Wall St)
+
+
+          def head(ruta):
+              """GET al sitio publicado (público, sin token) → (status, bytes, cabeceras)."""
+              import urllib.request
+              dueno, repo = web.split("/", 1)
+              url = f"https://{dueno}.github.io/{repo}/{ruta}"
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "centinela-vela"})
+                  with urllib.request.urlopen(req, timeout=25) as r:
+                      return r.status, r.read(), {k.lower(): v for k, v in r.headers.items()}
+              except Exception as e:
+                  return getattr(e, "code", None) or 0, b"", {}
+
+          def api(*args):
+              """gh api → (ok, datos|texto). Nunca lanza: el centinela tiene que terminar siempre."""
+              try:
+                  r = subprocess.run(("gh", "api", *args), capture_output=True, text=True, timeout=90)
+                  if r.returncode:
+                      return False, (r.stderr or r.stdout).strip()[:300]
+                  sal = r.stdout.strip()
+                  if not sal:
+                      return True, {}          # el dispatch contesta 204 sin cuerpo: es un OK
+                  try:
+                      return True, json.loads(sal)
+                  except Exception:
+                      return True, sal         # y si contesta texto plano, no es un error
+              except Exception as exc:                       # gh ausente, red, JSON raro
+                  return False, f"{type(exc).__name__}: {exc}"
+
+
+          def dia_habil(d):
+              while d.weekday() >= 5:
+                  d -= datetime.timedelta(days=1)
+              return d
+
+
+          def fecha_utc(p):
+              return datetime.datetime.strptime(p, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+          def huecos(desde, hasta):
+              """Huecos programados (UTC) entre `desde` y `hasta`, del más antiguo al más nuevo."""
+              s = []
+              d = desde.date()
+              while d <= hasta.date():
+                  for mi, ho, dias in HUECOS:
+                      if d.isoweekday() in dias:      # isoweekday: lunes=1 … sábado=6, domingo=7
+                          t = datetime.datetime(d.year, d.month, d.day, ho, mi, tzinfo=UTC)
+                          if desde <= t <= hasta:
+                              s.append(t)
+                  d += datetime.timedelta(days=1)
+              return sorted(s)
+
+
+          def dureza(td):
+              # minutos totales -> d/h/m. El primer divmod es entre 60*24: con 60 a secas salía
+              # «+9 min» donde eran 9 h 54 min (defecto encontrado al probar esta v1.3).
+              total = int(td.total_seconds() // 60)
+              d, resto = divmod(total, 60 * 24)
+              h, m = divmod(resto, 60)
+              return (f"{d} d " if d else "") + (f"{h} h " if (h or d) else "") + f"{m} min"
+
+
+          # Qué cierre toca tener publicado. Antes de las 17:00 ET la sesión de hoy aún no es
+          # definitiva (el mismo corte que en core/data.py), así que se espera la de ayer.
+          esperado = ahora.date()
+          if (ahora.hour, ahora.minute) < (17, 0):
+              esperado -= datetime.timedelta(days=1)
+          esperado = dia_habil(esperado)
+
+          # 1) LA ÚLTIMA PUBLICACIÓN, NO EL ÚLTIMO COMMIT. Se recorre el historial hacia atrás hasta
+          #    encontrar un mensaje «datos …»; los commits de subidas manuales se ignoran.
+          ok, commits = api(f"repos/{web}/commits?per_page=15")
+          sin_historial = not ok
+          if sin_historial:
+              print(f"::error::no se pudo leer el historial de {web}: {commits}"
+                    "   (las comprobaciones de Pages y de la cola se hacen igual)")
+          publicado, sha_pub, msg_pub, cuando = None, "", "", None
+          for item in (commits if isinstance(commits, list) else []):
+              msg0 = (item.get("commit", {}).get("message") or "").splitlines()[0].strip()
+              if not msg0.lower().startswith("datos"):
+                  continue
+              try:
+                  cuando = fecha_utc(item["commit"]["committer"]["date"])
+              except Exception:
+                  continue
+              publicado, sha_pub, msg_pub = cuando.astimezone(ET).date(), (item.get("sha") or "")[:8], msg0
+              break
+          if publicado:
+              print(f"última publicación : "
+                    f"{cuando.astimezone(ET).strftime('%Y-%m-%d %H:%M %Z')}  ({sha_pub})  «{msg_pub}»")
+          elif sin_historial:
+              print("última publicación : ilegible (ver ::error:: de arriba)")
+          else:
+              print("última publicación : ninguna (no hay commits «datos …» en los últimos 15)")
+          print(f"cierre esperado    : {esperado}   (son las {ahora.strftime('%H:%M %Z')})")
+          if publicado:
+              print(f"antigüedad         : {dureza(ahora_utc - cuando)} desde ese commit")
+
+          # 2) LO QUE SIRVE PAGES DE VERDAD. Mide el fichero que descarga el navegador, no el
+          #    commit: si Pages falló después de un commit «datos» correcto, todo lo demás sale verde.
+          print("\n── lo que sirve GitHub Pages")
+          e1, enc, cab = head("data/dashboard.enc")
+          lm = cab.get("last-modified", "desconocido")
+          print(f"   data/dashboard.enc : HTTP {e1} · {len(enc):,} bytes · build de Pages {lm}")
+          if e1 == 404:
+              print("::error::Pages no sirve data/dashboard.enc: el build de Pages falló o la rama "
+                    "la rama publicada está vacía (el commit existe pero la web no).")
+          e2, fav, _ = head("favicon.svg")
+          print(f"   favicon.svg        : HTTP {e2} · {len(fav):,} bytes")
+          if e2 == 404:
+              print("::notice::404: el index.html enlaza /favicon.svg como fichero pero no se sube. "
+                    "O ponerlo en deploy/web-extra/ (v3.8 lo vuelca) o volver al data-URI.")
+          # La URL de Pages NO vale para saber si este fichero sigue en el repo: GitHub Pages no
+          # sirve nada dentro de carpetas que empiezan por punto (404 garantizado, esté o no esté).
+          # Lo que manda es el árbol git de la rama publicada, y eso se lee con `gh api contents/`.
+          e3, _, _ = head(".github/workflows/centinela.yml")
+          ok3, arbol = api(f"repos/{web}/contents/.github/workflows")
+          fich = {}
+          if ok3 and isinstance(arbol, list):
+              fich = {x.get("name"): (x.get("size"), (x.get("sha") or "")[:8]) for x in arbol}
+          if "centinela.yml" in fich:
+              tam, sh = fich["centinela.yml"]
+              print(f"   este workflow        : en git {tam:,} bytes · sha {sh} "
+                    f"· la URL de Pages da HTTP {e3} (normal: Pages no sirve `.github/`, no es un borrado)")
+          elif isinstance(arbol, str) and "404" in arbol:
+              print("   este workflow        : NO ESTÁ EN EL GIT (contents/.github/workflows → 404)")
+              print("::error::`tridente-web` ya no tiene .github/workflows/centinela.yml en la rama "
+                    "publicada: la publicación lo borró o se subió a otra rama. Sin fichero no hay "
+                    "`schedule` ni `workflow_dispatch`: el centinela está muerto aunque aquí lo estés "
+                    "leyendo (este run es de antes del borrado).")
+          elif ok3:
+              print(f"   este workflow        : la carpeta existe pero sin centinela.yml "
+                    f"({', '.join(sorted(fich)) or 'vacía'})")
+              print("::error::`.github/workflows/` existe en `tridente-web` y no contiene "
+                    "centinela.yml: alguien lo borró o se sube con otro nombre.")
+          else:
+              # Ojo: esto NO es evidencia de borrado (lo fue en la v1.4: sin `gh`/token la llamada
+              # fallaba y el aviso gritaba «la publicación lo borró» con el fichero instalado).
+              print(f"   este workflow        : sin comprobar ({str(arbol)[:70]})")
+
+          if sin_historial:
+              # Sin historial no se puede decir qué cierre hay publicado: mejor no lanzar nada
+              # (un 502 de la API no es motivo para reconstruir la web) y avisar de todas formas.
+              print("\n::warning::sin historial no se puede decidir el rescate: relanza este workflow "
+                    "en 10 min. Lo que sí se ve arriba: si Pages sirve el dashboard.enc de hoy, la web "
+                    "está viva aunque el centinela esté ciego.")
+              sys.exit(0)
+
+          # 3) QUÉ HIZO TRIDENTE. Sin DISPATCH_TOKEN esto da 404 y lo decimos tal cual.
+          print("\n── últimas ejecuciones de TRIDENTE")
+          # El estado del workflow ES la respuesta a «¿por qué no se lanzan los `schedule`?»: con
+          # `disabled_manually` o `inactive` GitHub no encola ni un disparo, y eso no sale en ningún
+          # log porque no hay run. Se lee con Actions: Read (ya lo tiene el PAT si la cola funciona).
+          ranuras = huecos(ahora_utc - datetime.timedelta(days=14), ahora_utc)
+          oks, wfd = api(f"repos/{code}/actions/workflows/{wf}")
+          if oks and isinstance(wfd, dict) and wfd.get("state"):
+              estado_wf = wfd["state"]
+              print(f"   {wf} en el privado : {estado_wf} · registro creado "
+                    f"{wfd.get('created_at') or '?'} · actualizado "
+                    f"{wfd.get('updated_at') or wfd.get('update_at') or '?'}")
+              # MEDIDO en el repo público (15-12): el YAML del centinela se editó a las 11:44 y a las
+              # 13:12 UTC y el campo `updated_at` del workflow se quedó en 11:23. Es del REGISTRO, no
+              # del fichero: decir «última actualización del fichero» era mentira.
+              print("   (\"actualizado\" es del registro del workflow, no del fichero: editar el YAML no "
+                    "mueve ese campo. La fecha real del último cambio pide Contents: Read en el PAT.)")
+              if estado_wf != "active":
+                  print(f"::error::{wf} está {estado_wf}: por eso no hay `schedule`. Reactivar en "
+                        f"https://github.com/{code}/actions/workflows/{wf} (arriba a la derecha, "
+                        "「Enable workflow」) o en Settings → Actions → General → "
+                        "「Allow all actions and reusable workflows」.")
+                  if wfd.get("state") == "disabled_manually":
+                      print("   (alguien lo desactivó desde la UI —p. ej. GitHub lo propone cuando un "
+                            "workflow falla varias veces seguidas— y no se reactiva solo)")
+          else:
+              print(f"   (no puedo leer el estado de {wf}: {str(wfd)[:90]})")
+          ok, datos_runs = api(f"repos/{code}/actions/workflows/{wf}/runs?per_page=15")
+          creados, todos = [], []
+          if ok:
+              runs = (datos_runs.get("workflow_runs") or []) if isinstance(datos_runs, dict) else []
+              if isinstance(datos_runs, dict) and datos_runs.get("total_count") is not None:
+                  # `total_count` es del historial COMPLETO del flujo: si hay 86 y aquí caben 15,
+                  # la antigüedad de la 15ª (línea de arriba) dice cuánto tiempo cubre la ventana.
+                  print(f"   ejecuciones de {wf} en el repo: {datos_runs['total_count']} "
+                        f"(se traen las {len(runs)} más recientes)")
+              if not runs:
+                  print("   (el repo privado no devuelve ejecuciones)")
+              por_hueco = {}
+              for x in runs[:8]:
+                  evento = x.get("event") or "?"
+                  línea = (f"   #{x.get('run_number')} · {evento:16}· {x.get('created_at')} · "
+                           f"{x.get('status'):12}· {x.get('conclusion') or '-'}")
+                  ct = None
+                  try:
+                      ct = fecha_utc(x["created_at"])
+                  except Exception:
+                      pass
+                  if evento == "schedule" and ct:
+                      previos = [s for s in ranuras if s <= ct + datetime.timedelta(minutes=5)]
+                      if previos:
+                          ranura = max(previos)
+                          por_hueco[ranura] = por_hueco.get(ranura, 0) + 1
+                          ret = ct - ranura
+                          línea += (f"\n        (hueco anterior más próximo: "
+                                    f"{ranura.strftime('%d-%m %H:%M')} UTC"
+                                    f" · retraso +{dureza(ret)})")
+                      creados.append(ct)
+                  if ct and x.get("run_started_at"):
+                      try:
+                          ini = fecha_utc(x["run_started_at"])
+                          if ini != ct:
+                              línea += f"\n        (creado {x['created_at']} · empezó {x['run_started_at']}"
+                              línea += f": en cola {dureza(ini - ct)})"
+                      except Exception:
+                          pass
+                  print(línea)
+              for x in runs:                                  # cota inferior de lo que sabemos
+                  try:
+                      todos.append(fecha_utc(x["created_at"]))
+                  except Exception:
+                      pass
+              if not creados:
+                  print("   ⚠ ninguna ejecución `schedule` entre las "
+                        f"{len(runs)} últimas del repo privado")
+          else:
+              print(f"   sin acceso al repo privado ({str(datos_runs)[:160]})")
+              print("   → falta el secreto DISPATCH_TOKEN, o no tiene permisos sobre TRIDENTE. Es OPCIONAL; "
+                    "para crearlo (está en la CUENTA, no en el repo): avatar → Settings → Developer settings "
+                    "→ Personal access tokens → Fine-grained → Generate new token, o el atajo "
+                    "https://github.com/settings/personal-access-tokens/new?name=DISPATCH_TOKEN%20"
+                    "TRIDENTE&expires_in=366&actions=write · Resource owner = tu cuenta · Repository access → "
+                    "Only select repositories → SOLO TRIDENTE (el privado) · Permissions → Actions → "
+                    "«Read and write» (por defecto sale «Read only» y por eso da 403). El secreto se guarda "
+                    "en el PÚBLICO: https://github.com/jmlestevez-source/tridente-web/settings/secrets/actions "
+                    "→ New repository secret → nombre exacto DISPATCH_TOKEN. Para saber si el plan sigue con "
+                    "minutos: https://github.com/settings/billing → «This month's usage» → Actions (o, en el "
+                    "repo privado, abajo del todo → Usage).")
+
+          # 3) HUECOS PERDIDOS: los disparos de los últimos 7 días que no generaron run alguno. Un run
+          #    que aparece 5 h tarde CUENTA como atendido (la ventana es de 26 h); lo que se señala es
+          #    el hueco del que no hay ni rastro, que es el defecto que no se ve desde `publicar.yml`.
+          if ok and creados:
+              print("\n── huecos programados")
+              # Tres cotas, y se usa la MÁS RECIENTE de las tres. Juzgar antes de cualquiera de ellas
+              # produce «PERDIDO» falsos, que es el fallo que dio esta v1.3 en su primer run real:
+              #   · min(todos): antes del run más antiguo recuperado no sabemos si hubo run.
+              #   · desde_cfg : antes del último cambio de `publicar.yml` rigieron OTROS `cron`, así
+              #                 que los huecos de HUECOS no existían todavía (no es un disparo perdido,
+              #                 es que no había nada que perder).
+              #   · 5 días    : techo arbitrario para que el recuadro no crezca sin límite.
+              frontera = min(todos) if todos else ahora_utc - datetime.timedelta(days=5)
+              okc, cfg = api(f"repos/{code}/commits?path=.github/workflows/{wf}"
+                             f"&sha={rama}&per_page=1")
+              desde_cfg, commit_cfg, motivo_cfg = None, "", ""
+              if okc and isinstance(cfg, list) and cfg:
+                  try:
+                      desde_cfg = fecha_utc(cfg[0]["commit"]["committer"]["date"])
+                      commit_cfg = (cfg[0].get("sha") or "")[:8]
+                  except Exception:
+                      desde_cfg, motivo_cfg = None, "respuesta ilegible"
+              elif not okc:
+                  motivo_cfg = str(cfg)[:110]
+              else:
+                  motivo_cfg = "ese fichero no tiene commits"
+              SIEMPRE = datetime.datetime(1970, 1, 1, tzinfo=UTC)
+              limite = max(frontera, desde_cfg or SIEMPRE,
+                           ahora_utc - datetime.timedelta(days=5))
+              recientes = [s for s in huecos(limite, ahora_utc) if s >= limite]
+              if desde_cfg:
+                  print(f"   (huecos desde {limite.strftime('%d-%m %H:%M')} UTC: último cambio de "
+                        f"{wf} = {commit_cfg} el {desde_cfg.strftime('%d-%m %H:%M UTC')}"
+                        + (", la más antigua de las tres cotas" if limite == frontera else "") + ")")
+              else:
+                  # Medido en el run #3: sin esto la ventana sale sin explicación y parece que el
+                  # fichero «no se fija» en los huecos viejos. La cota de 5 días es un apaño.
+                  print(f"   (huecos desde {limite.strftime('%d-%m %H:%M')} UTC = techo de 5 días: no "
+                        f"puedo leer cuándo cambió {wf} en el privado → {motivo_cfg}. Para la cota "
+                        "exacta, edita el PAT y añade Contents → Read-only: "
+                        "https://github.com/settings/personal-access-tokens · sin eso, los huecos "
+                        "anteriores a tu último cambio de `cron` pueden salir como PERDIDO falsos.)")
+              # Tres estados, y NO son lo mismo (en tu run #3 salieron mezclados: «Fri 11-12 12:45
+              # · atendido» cuando el run de las 11:47 se había asignado al hueco de las 06:30):
+              #   atendido   un run `schedule` asignado al hueco (ver la línea del run, arriba)
+              #   tapado     no hubo run `schedule`, pero sí otro (push/manual) en las 26 h siguientes:
+              #              el planificador falló y sin embargo la web no envejeció
+              #   PERDIDO    ni una cosa ni la otra
+              sin_schedule, perdidos = [], []
+              for s in recientes[-16:]:
+                  n = por_hueco.get(s, 0)
+                  if n:
+                      marca = "atendido" + (f" ×{n} · dos runs para el mismo cierre" if n > 1 else "")
+                  else:
+                      sin_schedule.append(s)
+                      otros = [x for x in runs if x.get("created_at") and
+                               s <= fecha_utc(x["created_at"]) <= s + datetime.timedelta(hours=26)]
+                      if otros:
+                          o = otros[0]
+                          marca = (f"tapado por #{o.get('run_number')} ({o.get('event')}) a "
+                                   f"+{dureza(fecha_utc(o['created_at']) - s)} · el `schedule` no salió")
+                      else:
+                          perdidos.append(s)
+                          marca = "PERDIDO · ninguna ejecución en 26 h"
+                  print(f"   {s.strftime('%a %d-%m %H:%M')} UTC · {marca}")
+              if sin_schedule and sin_schedule != perdidos:
+                  print(f"::warning::{len(sin_schedule)} hueco(s) sin run `schedule`, tapados por runs "
+                        "de otro tipo: " + ", ".join(s.strftime('%d-%m %H:%M') for s in sin_schedule[-16:])
+                        + ". El planificador no entregó el disparo, pero la web no envejeció: no es "
+                        "urgente, es la prueba de que los `schedule` de este repo no son de fiar.")
+              al_dia = publicado is not None and publicado >= esperado
+              if perdidos:
+                  # Matiz que faltaba en la v1.6 (medido en tu run de las 13:15): marcó «15-12 12:45 ·
+                  # PERDIDO» y «aquí sí envejeció» cuando el cierre que tocaba (14-12) estaba publicado
+                  # desde las 11:06. El hueco no se lanzó, cierto, pero no hacía nada que hacer.
+                  print(("::warning::" if al_dia else "::error::")
+                        + f"{len(perdidos)} hueco(s) del `cron` sin ninguna ejecución en 26 h: "
+                        + ", ".join(s.strftime('%d-%m %H:%M') for s in perdidos[-16:]) + ".")
+                  if al_dia:
+                      print(f"   Sin consecuencia: el cierre que toca ({esperado}) ya está publicado "
+                            f"({publicado}). El hueco se lo saltó GitHub, pero no hacía falta.")
+                  else:
+                      print("   Aquí sí hay web vieja y ningún run que la cubra: ni `schedule`, ni push, "
+                            "ni manual en 26 h.")
+                  print("   Esto no se arregla desde el YAML, y VELA no lo puede ver (si no hay run, "
+                        "no hay logs). Orden de sospecha:\n"
+                        "     1) El estado del flujo: la línea «publicar.yml en el privado : …» de "
+                        "arriba lo dice sin adivinar. Si sale `active`, descarta «workflows "
+                        "desactivados» y pasa al 2.\n"
+                        "     2) Minutos del plan consumidos — privado: "
+                        "https://github.com/settings/billing → «This month's usage» → Actions, o abajo "
+                        "del repo → Usage. Matiz: si hoy han corrido `push` o `workflow_dispatch` "
+                        "(se ven en la lista de arriba), runners y minutos HABA; eso deja como causa "
+                        "el planificador de GitHub, que retrasa o directamente no entrega los "
+                        "`schedule` sin dejar rastro. Eso ya no es tuyo: mientras dure, la web se "
+                        "mantiene con los `push` y con este centinela.\n"
+                        "     3) Que el `schedule` sí se dispare pero el job muera antes del gate "
+                        "(sale •failed•, y ahí sí hay logs).\n"
+                        "   Mientras el planificador esté mal, quien mantiene la web en horario es el push "
+                        "de TRIDENTE (no depende del planificador): un commit con mensaje que empiece por "
+                        "«datos» (p.ej. `git commit --allow-empty -m \"datos manual\"`) reconstruye y "
+                        "publica en ~9 min. Y NO se suben ficheros a `tridente-web` por la web de GitHub: "
+                        "cualquier commit ahí pasa por el gate de frescura y no publica nada.")
+              elif recientes:
+                  if sin_schedule:
+                      print(f"   ninguno de los {len(recientes)} huecos dejó la web sin refrescar "
+                            f"({len(sin_schedule)} sí se quedaron sin su `schedule`)")
+                  else:
+                      print(f"   los {len(recientes)} huecos analizados generaron ejecución")
+              else:
+                  print("   (sin huecos en la ventana analizada)")
+
+          # 4) DECISIÓN
+          if publicado is not None and publicado >= esperado:
+              print(f"\nla web está al día ({publicado} ≥ {esperado}): no hay que lanzar nada.")
+              sys.exit(0)
+
+          if publicado:
+              print(f"\n::warning::la web se quedó en {publicado} y ya toca el cierre del {esperado}"
+                    " · lanzando TRIDENTE")
+          else:
+              print("\n::warning::no hay ningún commit «datos …» en el historial de "
+                    f"{web} y ya toca el cierre del {esperado} · lanzando TRIDENTE")
+          if os.environ.get("SIN_TOKEN") == "1":
+              print("   sin DISPATCH_TOKEN no se puede lanzar: créalo en Settings → Secrets y repite.")
+              sys.exit(0)
+          ok, res = api(f"repos/{code}/actions/workflows/{wf}/dispatches", "-X", "POST", "-f", f"ref={rama}")
+          print("   dispatch OK" if ok else f"   dispatch FALLÓ: {res}")
+          if not ok:
+              print("   Si dice 403: al token le falta Actions: Write (fine-grained) o el scope `repo` "
+                    "(clásico). Si dice 404: el fichero no está en la rama `main` del repo privado, o el "
+                    "token no tiene ese repo en «Repository access».")
+          PYC
